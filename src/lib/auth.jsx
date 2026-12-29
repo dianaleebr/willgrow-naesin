@@ -12,10 +12,25 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
+    (async () => {
+      // 통합 메뉴(LMS)에서 넘어온 자동 로그인 정보 (같은 사이트의 sessionStorage, 5분 내 1회만 사용)
+      let sso = null;
+      try {
+        const raw = sessionStorage.getItem('wg_naesin_sso');
+        if (raw) {
+          sessionStorage.removeItem('wg_naesin_sso');
+          const o = JSON.parse(raw);
+          if (o && o.u && o.p && Date.now() - (o.t || 0) < 5 * 60 * 1000) sso = o;
+        }
+      } catch {}
+      const { data } = await supabase.auth.getSession();
+      if (!data.session && sso) {
+        const { data: d2, error } = await supabase.auth.signInWithPassword({ email: loginEmail(sso.u), password: sso.p });
+        if (!error && d2?.session) { window.location.hash = '#/'; setSession(d2.session); return; }
+      }
       if (!data.session && window.location.hash && window.location.hash !== '#/') window.location.hash = '#/';   // 로그인 전엔 항상 첫 화면
       setSession(data.session ?? null);
-    });
+    })();
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s ?? null));
     return () => sub.subscription.unsubscribe();
   }, []);
